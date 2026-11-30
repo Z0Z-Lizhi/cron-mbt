@@ -1,0 +1,2 @@
+// Root package of the cron-mbt library. No external dependencies:
+// the library is pure logic built on MoonBit core only.

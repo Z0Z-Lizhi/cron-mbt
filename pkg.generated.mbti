@@ -1,0 +1,54 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Z0Z-Lizhi/cron-mbt"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn days_in_month(Int32, Int32) -> Int32
+
+pub fn is_leap_year(Int32) -> Bool
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum CronError {
+  EmptyExpression
+  WrongFieldCount(Int32)
+  InvalidField(String, String)
+}
+pub fn CronError::message(Self) -> String
+
+pub struct CronSchedule {
+  minutes : Array[Bool]
+  hours : Array[Bool]
+  dom : Array[Bool]
+  months : Array[Bool]
+  dow : Array[Bool]
+  dom_star : Bool
+  dow_star : Bool
+  expr : String
+}
+pub fn CronSchedule::expression(Self) -> String
+pub fn CronSchedule::matches(Self, DateTime) -> Bool
+pub fn CronSchedule::next(Self, DateTime) -> DateTime?
+pub fn CronSchedule::parse(String) -> Result[Self, CronError]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DateTime {
+  year : Int32
+  month : Int32
+  day : Int32
+  hour : Int32
+  minute : Int32
+}
+pub fn DateTime::is_valid(Self) -> Bool
+pub fn DateTime::new(Int32, Int32, Int32, hour? : Int32, minute? : Int32) -> Self
+pub fn DateTime::to_string(Self) -> String
+pub fn DateTime::weekday(Self) -> Int32
+
+// Type aliases
+
+// Traits
