@@ -1,10 +1,13 @@
 ///|
-/// Static description of one cron field: its name (for error messages) and
-/// the inclusive range of values it accepts.
+/// Static description of one cron field: its name (for error messages),
+/// the inclusive range of values it accepts, and the textual names it
+/// accepts as aliases for values (month and weekday names; empty for
+/// purely numeric fields).
 priv struct FieldSpec {
   name : String
   min : Int32
   max : Int32
+  names : Array[(String, Int32)]
 }
 
 ///|
@@ -60,9 +63,75 @@ fn split_fields(expr : String) -> Array[String] {
 }
 
 ///|
+/// The names the month field accepts, with the value each stands for.
+fn month_names() -> Array[(String, Int32)] {
+  [
+    ("JAN", 1),
+    ("FEB", 2),
+    ("MAR", 3),
+    ("APR", 4),
+    ("MAY", 5),
+    ("JUN", 6),
+    ("JUL", 7),
+    ("AUG", 8),
+    ("SEP", 9),
+    ("OCT", 10),
+    ("NOV", 11),
+    ("DEC", 12),
+  ]
+}
+
+///|
+/// The names the day-of-week field accepts, with the value each stands
+/// for (0 = Sunday, as in the numeric syntax).
+fn weekday_names() -> Array[(String, Int32)] {
+  [
+    ("SUN", 0),
+    ("MON", 1),
+    ("TUE", 2),
+    ("WED", 3),
+    ("THU", 4),
+    ("FRI", 5),
+    ("SAT", 6),
+  ]
+}
+
+///|
+/// Fold an ASCII letter's code to uppercase; anything else is unchanged.
+fn ascii_fold(code : Int32) -> Int32 {
+  if code >= 'a'.to_int() && code <= 'z'.to_int() {
+    code - 32
+  } else {
+    code
+  }
+}
+
+///|
+/// Whether two strings are equal under ASCII case folding, so `jan`,
+/// `Jan` and `JAN` all match the same name.
+fn eq_ignore_ascii_case(a : String, b : String) -> Bool {
+  let ac : Array[Char] = []
+  for c in a {
+    ac.push(c)
+  }
+  let bc : Array[Char] = []
+  for c in b {
+    bc.push(c)
+  }
+  if ac.length() != bc.length() {
+    return false
+  }
+  for i in 0..<ac.length() {
+    if ascii_fold(ac[i].to_int()) != ascii_fold(bc[i].to_int()) {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// Parse a non-negative decimal integer. Anything that is not a plain run
-/// of digits (signs, letters, names like `JAN`) is rejected: this library
-/// implements the numeric cron syntax only.
+/// of digits (signs, letters) is rejected.
 fn parse_number(
   text : String,
   spec : FieldSpec,
@@ -90,6 +159,25 @@ fn parse_number(
     }
   }
   Ok(value)
+}
+
+///|
+/// Parse one value of a field: either a number or one of the field's
+/// names (month and weekday fields accept `JAN`-`DEC` and `SUN`-`SAT`,
+/// case-insensitively). Tokens that are neither fall through to
+/// `parse_number`, so they are rejected with its precise error message.
+fn parse_value(
+  text : String,
+  spec : FieldSpec,
+  item : String,
+) -> Result[Int32, CronError] {
+  for pair in spec.names {
+    let (name, value) = pair
+    if eq_ignore_ascii_case(text, name) {
+      return Ok(value)
+    }
+  }
+  parse_number(text, spec, item)
 }
 
 ///|
@@ -130,7 +218,7 @@ fn parse_item(
   } else {
     let range_parts = split_on(base, '-')
     if range_parts.length() == 1 {
-      match parse_number(range_parts[0], spec, item) {
+      match parse_value(range_parts[0], spec, item) {
         Ok(n) => {
           lo = n
           // `N/step` means "from N to the maximum, every step";
@@ -140,11 +228,11 @@ fn parse_item(
         Err(e) => return Err(e)
       }
     } else if range_parts.length() == 2 {
-      let a = match parse_number(range_parts[0], spec, item) {
+      let a = match parse_value(range_parts[0], spec, item) {
         Ok(n) => n
         Err(e) => return Err(e)
       }
-      let b = match parse_number(range_parts[1], spec, item) {
+      let b = match parse_value(range_parts[1], spec, item) {
         Ok(n) => n
         Err(e) => return Err(e)
       }
@@ -237,8 +325,11 @@ fn parse_field(
 /// ```
 ///
 /// Each field is a comma-separated list of items; an item is `*`, a single
-/// value or a range `a-b`, each optionally followed by `/step`. On failure
-/// the returned `CronError` explains exactly which field is wrong and why.
+/// value or a range `a-b`, each optionally followed by `/step`. The month
+/// field also accepts the names `JAN`-`DEC` and the day-of-week field the
+/// names `SUN`-`SAT`, case-insensitively, anywhere a number may appear
+/// (e.g. `0 9 * JAN-MAR MON-FRI`). On failure the returned `CronError`
+/// explains exactly which field is wrong and why.
 pub fn CronSchedule::parse(expr : String) -> Result[CronSchedule, CronError] {
   let fields = split_fields(expr)
   if fields.length() == 0 {
@@ -248,27 +339,43 @@ pub fn CronSchedule::parse(expr : String) -> Result[CronSchedule, CronError] {
     return Err(WrongFieldCount(fields.length()))
   }
   let minutes = match
-    parse_field(fields[0], { name: "minute", min: 0, max: 59, }, false) {
+    parse_field(
+      fields[0],
+      { name: "minute", min: 0, max: 59, names: [], },
+      false,
+    ) {
     Ok(f) => f
     Err(e) => return Err(e)
   }
   let hours = match
-    parse_field(fields[1], { name: "hour", min: 0, max: 23, }, false) {
+    parse_field(fields[1], { name: "hour", min: 0, max: 23, names: [], }, false) {
     Ok(f) => f
     Err(e) => return Err(e)
   }
   let dom = match
-    parse_field(fields[2], { name: "day-of-month", min: 1, max: 31, }, false) {
+    parse_field(
+      fields[2],
+      { name: "day-of-month", min: 1, max: 31, names: [], },
+      false,
+    ) {
     Ok(f) => f
     Err(e) => return Err(e)
   }
   let months = match
-    parse_field(fields[3], { name: "month", min: 1, max: 12, }, false) {
+    parse_field(
+      fields[3],
+      { name: "month", min: 1, max: 12, names: month_names(), },
+      false,
+    ) {
     Ok(f) => f
     Err(e) => return Err(e)
   }
   let dow = match
-    parse_field(fields[4], { name: "day-of-week", min: 0, max: 7, }, true) {
+    parse_field(
+      fields[4],
+      { name: "day-of-week", min: 0, max: 7, names: weekday_names(), },
+      true,
+    ) {
     Ok(f) => f
     Err(e) => return Err(e)
   }
