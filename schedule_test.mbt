@@ -161,3 +161,49 @@ test "next: impossible dates have no next time" {
   // April has only 30 days.
   assert_true(must_parse("0 0 31 4 *").next(dt(2024, 1, 1)) is None)
 }
+
+///|
+test "next: leap day 2028" {
+  // 2028 is a leap year; from the day before, and from a year before.
+  assert_eq(must_next("0 0 29 2 *", dt(2028, 2, 28)), dt(2028, 2, 29))
+  assert_eq(must_next("0 0 29 2 *", dt(2027, 3, 1)), dt(2028, 2, 29))
+  // One minute before the leap-day run still lands on it.
+  assert_eq(
+    must_next("30 23 28 2 *", dt(2028, 2, 28, hour=23, minute=29)),
+    dt(2028, 2, 28, hour=23, minute=30),
+  )
+  assert_eq(
+    must_next("0 0 29 2 *", dt(2028, 2, 28, hour=23, minute=59)),
+    dt(2028, 2, 29),
+  )
+}
+
+///|
+test "next: month-end rollover skips months without a 31st" {
+  // April has 30 days, so the 31st schedule jumps April -> May.
+  assert_eq(must_next("0 0 31 * *", dt(2024, 4, 30)), dt(2024, 5, 31))
+  // Strictly after Jan 31 00:00, February (29 days in 2024) is skipped too.
+  assert_eq(must_next("0 0 31 * *", dt(2024, 1, 31)), dt(2024, 3, 31))
+  // The 30th exists in every month except February.
+  assert_eq(must_next("0 0 30 * *", dt(2024, 1, 30)), dt(2024, 3, 30))
+}
+
+///|
+test "next: year rollover" {
+  // A daily schedule steps over New Year like any other day.
+  assert_eq(must_next("0 0 * * *", dt(2024, 12, 31)), dt(2025, 1, 1))
+  // Even at minute precision, the last minute of the year rolls over.
+  assert_eq(
+    must_next("* * * * *", dt(2024, 12, 31, hour=23, minute=59)),
+    dt(2025, 1, 1),
+  )
+  // A New Year's Day schedule fires again a full year later.
+  assert_eq(
+    must_next("0 0 1 1 *", dt(2024, 12, 31, hour=23, minute=59)),
+    dt(2025, 1, 1),
+  )
+  assert_eq(
+    must_next("59 23 31 12 *", dt(2024, 12, 31, hour=23, minute=59)),
+    dt(2025, 12, 31, hour=23, minute=59),
+  )
+}
