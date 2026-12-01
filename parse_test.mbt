@@ -124,3 +124,69 @@ test "error messages are friendly" {
     Ok(_) => fail("expected '61 * * * *' to be rejected")
   }
 }
+
+///|
+test "month and weekday names parse" {
+  let valid = [
+    "0 0 1 JAN *", "0 0 29 FEB *", "0 9 * * MON-FRI", "0 0 * * SUN", "0 0 * * sun", // names are case-insensitive
+     "0 0 * * Sun", "0 0 * JAN-MAR *", "0 0 * * MON,WED,FRI", "0 0 1 jan *", "0 0 * Dec *",
+    "0 9 * * Mon-Fri", "0 0 * * MON-5", // a name and a number may mix in one range
+  ]
+  for expr in valid {
+    ignore(must_parse(expr))
+  }
+}
+
+///|
+test "names mean the same as their numbers" {
+  let named = must_parse("0 9 * * MON-FRI")
+  let numeric = must_parse("0 9 * * 1-5")
+  // Probe a full week at 09:00 (2024-01-01 was a Monday).
+  for day in 1..<8 {
+    let probe = @cron-mbt.DateTime::new(2024, 1, day, hour=9)
+    assert_eq(named.matches(probe), numeric.matches(probe))
+  }
+  assert_true(named.matches(@cron-mbt.DateTime::new(2024, 1, 5, hour=9))) // Friday
+  assert_false(named.matches(@cron-mbt.DateTime::new(2024, 1, 6, hour=9))) // Saturday
+  let jan = must_parse("0 0 1 JAN *")
+  assert_true(jan.matches(@cron-mbt.DateTime::new(2024, 1, 1)))
+  assert_false(jan.matches(@cron-mbt.DateTime::new(2024, 2, 1)))
+  let sunday = must_parse("0 12 * * SUN")
+  assert_true(sunday.matches(@cron-mbt.DateTime::new(2024, 1, 7, hour=12)))
+  assert_false(sunday.matches(@cron-mbt.DateTime::new(2024, 1, 8, hour=12)))
+}
+
+///|
+test "names are rejected where they do not belong" {
+  let cases : Array[(String, @cron-mbt.CronError)] = [
+    (
+      "JAN * * * *",
+      @cron-mbt.InvalidField("minute", "invalid number \"JAN\" in \"JAN\""),
+    ),
+    (
+      "0 0 * FOO *",
+      @cron-mbt.InvalidField("month", "invalid number \"FOO\" in \"FOO\""),
+    ),
+    (
+      "0 0 * * JAN",
+      @cron-mbt.InvalidField("day-of-week", "invalid number \"JAN\" in \"JAN\""),
+    ),
+    (
+      "0 0 * MON *",
+      @cron-mbt.InvalidField("month", "invalid number \"MON\" in \"MON\""),
+    ),
+    (
+      "0 0 * * FRI-MON",
+      @cron-mbt.InvalidField(
+        "day-of-week", "range 5-1 in \"FRI-MON\" starts after it ends",
+      ),
+    ),
+  ]
+  for pair in cases {
+    let (expr, expected) = pair
+    match @cron-mbt.CronSchedule::parse(expr) {
+      Err(e) => assert_eq(e, expected)
+      Ok(_) => fail("expected '\{expr}' to be rejected")
+    }
+  }
+}
