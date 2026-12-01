@@ -1,0 +1,9 @@
+# MoonBit build output
+_build/
+
+# MoonBit tooling state
+.moonagent/
+
+# Editor backup files
+*~
+*.bak
