@@ -184,11 +184,13 @@ fn parse_value(
 /// Parse one comma-separated item of a field (`*`, `*/15`, `3`, `1-5`,
 /// `1-10/2`, `5/20`, ...) and mark the values it covers in `values`.
 /// For the day-of-week field, the value 7 is normalized to 0 (both mean
-/// Sunday) while marking.
+/// Sunday) while marking. Where `allow_question` holds (the two day
+/// fields), `?` is accepted as an alias for `*`, as in Quartz cron.
 fn parse_item(
   item : String,
   spec : FieldSpec,
   is_dow : Bool,
+  allow_question : Bool,
   values : Array[Bool],
 ) -> Result[Unit, CronError] {
   let slash_parts = split_on(item, '/')
@@ -211,9 +213,9 @@ fn parse_item(
   let base = slash_parts[0]
   let mut lo = spec.min
   let mut hi = spec.max
-  if base == "*" {
+  if base == "*" || (allow_question && base == "?") {
     // `*` (with or without a step) spans the field's whole range;
-    // lo/hi already hold it.
+    // lo/hi already hold it. `?` means the same in the day fields.
     ()
   } else {
     let range_parts = split_on(base, '-')
@@ -277,12 +279,14 @@ fn parse_item(
 
 ///|
 /// Parse one whole field (a comma-separated list of items) into its value
-/// set. A field counts as a "star" field when its text starts with `*`,
-/// matching the convention used by classic cron implementations.
+/// set. A field counts as a "star" field when its text starts with `*`
+/// (or with `?` where that alias is allowed), matching the convention
+/// used by classic cron implementations.
 fn parse_field(
   text : String,
   spec : FieldSpec,
   is_dow : Bool,
+  allow_question : Bool,
 ) -> Result[ParsedField, CronError] {
   // Day-of-week accepts 0-7 while parsing but stores only 0-6.
   let size = if is_dow { 7 } else { spec.max + 1 }
@@ -291,7 +295,7 @@ fn parse_field(
   let mut first = true
   for c in text {
     if first {
-      star = c == '*'
+      star = c == '*' || (allow_question && c == '?')
       first = false
     }
   }
@@ -304,7 +308,7 @@ fn parse_field(
         ),
       )
     }
-    match parse_item(item, spec, is_dow, values) {
+    match parse_item(item, spec, is_dow, allow_question, values) {
       Ok(_) => ()
       Err(e) => return Err(e)
     }
@@ -328,8 +332,10 @@ fn parse_field(
 /// value or a range `a-b`, each optionally followed by `/step`. The month
 /// field also accepts the names `JAN`-`DEC` and the day-of-week field the
 /// names `SUN`-`SAT`, case-insensitively, anywhere a number may appear
-/// (e.g. `0 9 * JAN-MAR MON-FRI`). On failure the returned `CronError`
-/// explains exactly which field is wrong and why.
+/// (e.g. `0 9 * JAN-MAR MON-FRI`). In the two day fields, `?` is accepted
+/// as an alias for `*` ("no specific value", as in Quartz cron). On
+/// failure the returned `CronError` explains exactly which field is wrong
+/// and why.
 pub fn CronSchedule::parse(expr : String) -> Result[CronSchedule, CronError] {
   let fields = split_fields(expr)
   if fields.length() == 0 {
@@ -343,12 +349,18 @@ pub fn CronSchedule::parse(expr : String) -> Result[CronSchedule, CronError] {
       fields[0],
       { name: "minute", min: 0, max: 59, names: [], },
       false,
+      false,
     ) {
     Ok(f) => f
     Err(e) => return Err(e)
   }
   let hours = match
-    parse_field(fields[1], { name: "hour", min: 0, max: 23, names: [], }, false) {
+    parse_field(
+      fields[1],
+      { name: "hour", min: 0, max: 23, names: [], },
+      false,
+      false,
+    ) {
     Ok(f) => f
     Err(e) => return Err(e)
   }
@@ -357,6 +369,7 @@ pub fn CronSchedule::parse(expr : String) -> Result[CronSchedule, CronError] {
       fields[2],
       { name: "day-of-month", min: 1, max: 31, names: [], },
       false,
+      true,
     ) {
     Ok(f) => f
     Err(e) => return Err(e)
@@ -366,6 +379,7 @@ pub fn CronSchedule::parse(expr : String) -> Result[CronSchedule, CronError] {
       fields[3],
       { name: "month", min: 1, max: 12, names: month_names(), },
       false,
+      false,
     ) {
     Ok(f) => f
     Err(e) => return Err(e)
@@ -374,6 +388,7 @@ pub fn CronSchedule::parse(expr : String) -> Result[CronSchedule, CronError] {
     parse_field(
       fields[4],
       { name: "day-of-week", min: 0, max: 7, names: weekday_names(), },
+      true,
       true,
     ) {
     Ok(f) => f

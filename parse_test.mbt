@@ -157,6 +157,50 @@ test "names mean the same as their numbers" {
 }
 
 ///|
+test "question mark is an alias for star in the day fields" {
+  for expr in ["0 0 ? * 5", "0 0 * * ?", "0 0 ? * ?", "0 0 ? * *"] {
+    ignore(must_parse(expr))
+  }
+  // `?` in day-of-month leaves the weekday in charge, like `*` does.
+  let fridays = must_parse("0 0 ? * 5")
+  assert_true(fridays.matches(@cron-mbt.DateTime::new(2024, 4, 19))) // Friday
+  assert_false(fridays.matches(@cron-mbt.DateTime::new(2024, 4, 15))) // Monday
+  // `?` in day-of-week leaves the day-of-month in charge.
+  let fifteenth = must_parse("0 0 15 * ?")
+  assert_true(fifteenth.matches(@cron-mbt.DateTime::new(2024, 4, 15)))
+  assert_false(fifteenth.matches(@cron-mbt.DateTime::new(2024, 4, 19)))
+  // Both `?`: every day matches.
+  let daily = must_parse("0 0 ? * ?")
+  assert_true(daily.matches(@cron-mbt.DateTime::new(2024, 4, 19)))
+  assert_true(daily.matches(@cron-mbt.DateTime::new(2024, 4, 15)))
+}
+
+///|
+test "question mark is rejected outside the day fields" {
+  let cases : Array[(String, @cron-mbt.CronError)] = [
+    (
+      "? * * * *",
+      @cron-mbt.InvalidField("minute", "invalid number \"?\" in \"?\""),
+    ),
+    (
+      "0 ? * * *",
+      @cron-mbt.InvalidField("hour", "invalid number \"?\" in \"?\""),
+    ),
+    (
+      "0 0 * ? *",
+      @cron-mbt.InvalidField("month", "invalid number \"?\" in \"?\""),
+    ),
+  ]
+  for pair in cases {
+    let (expr, expected) = pair
+    match @cron-mbt.CronSchedule::parse(expr) {
+      Err(e) => assert_eq(e, expected)
+      Ok(_) => fail("expected '\{expr}' to be rejected")
+    }
+  }
+}
+
+///|
 test "names are rejected where they do not belong" {
   let cases : Array[(String, @cron-mbt.CronError)] = [
     (
