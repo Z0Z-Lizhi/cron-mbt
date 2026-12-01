@@ -21,8 +21,14 @@ MoonBit core has no calendar library.
   standard cron day-of-month / day-of-week semantics (see below)
 - **Next run time**: field-wise search (skips whole months/days/hours
   that cannot match); returns `None` for expressions that can never
-  fire, such as February 30th
+  fire, such as February 30th. `next_n` collects several upcoming
+  runs in one call
 - **Day-of-week**: both `0` and `7` mean Sunday
+- **Month and weekday names**: `JAN`-`DEC` and `SUN`-`SAT`,
+  case-insensitive, anywhere a number may appear —
+  e.g. `0 9 * JAN-MAR MON-FRI`
+- **`?` in the day fields**: Quartz-style alias for `*`
+  ("no specific value"), e.g. `0 0 ? * 5`
 - A small self-contained `DateTime` type (minute precision) with
   validity checking, weekday derivation and `YYYY-MM-DD HH:MM`
   formatting
@@ -66,6 +72,25 @@ match @cron-mbt.CronSchedule::parse("61 * * * *") {
 `CronError` is one of `EmptyExpression`, `WrongFieldCount(n)` or
 `InvalidField(field, detail)`.
 
+### Names, `?`, and several runs at once
+
+```moonbit
+pub fn demo_names() -> Unit {
+  match @cron-mbt.CronSchedule::parse("0 9 ? JAN-MAR MON-FRI") {
+    Err(e) => println("parse failed: \{e.message()}")
+    Ok(s) => {
+      let runs = s.next_n(@cron-mbt.DateTime::new(2024, 1, 1), 3)
+      for t in runs {
+        println(t.to_string())
+      }
+      // 2024-01-01 09:00
+      // 2024-01-02 09:00
+      // 2024-01-03 09:00
+    }
+  }
+}
+```
+
 ### The `DateTime` type
 
 ```moonbit
@@ -75,6 +100,22 @@ dt.weekday()    // 4     (Thursday; 0 = Sunday .. 6 = Saturday)
 dt.to_string()  // "2024-02-29 09:05"
 @cron-mbt.DateTime::new(2023, 2, 29).is_valid() // false: no Feb 29 in 2023
 ```
+
+## API overview
+
+| Function | What it does |
+| -------- | ------------ |
+| `CronSchedule::parse(expr)` | parse and validate an expression; returns `Result[CronSchedule, CronError]` |
+| `schedule.matches(dt)` | does this `DateTime` match the schedule? |
+| `schedule.next(from)` | first run strictly after `from`, or `None` if it can never fire |
+| `schedule.next_n(from, n)` | up to `n` upcoming runs, in chronological order |
+| `schedule.expression()` | the original expression text |
+| `DateTime::new(y, m, d, hour~, minute~)` | build a date-time (midnight by default) |
+| `dt.is_valid()` | is this a real calendar date-time? |
+| `dt.weekday()` | day of the week, 0 = Sunday .. 6 = Saturday |
+| `dt.to_string()` | format as `YYYY-MM-DD HH:MM` |
+| `is_leap_year(y)`, `days_in_month(y, m)` | Gregorian calendar helpers |
+| `CronError::message()` | render a parse error as a human-readable sentence |
 
 ## Cron syntax
 
@@ -99,10 +140,13 @@ value `N`, or a range `A-B`, each optionally followed by `/step`:
 | `1-10/2` | 1, 3, 5, 7, 9                            |
 | `5/20`   | from 5 to the maximum, every 20          |
 | `1,15`   | 1 and 15 (list of any of the above)      |
+| `MON-FRI` | names work in ranges, lists and steps   |
+| `?`      | day fields only: "no specific value", same as `*` |
 
-Only the numeric syntax is supported — month and weekday names
-(`JAN`, `MON`) are rejected with an error, as are `@daily`-style
-shortcuts and seconds fields.
+Month and weekday names (`JAN`-`DEC`, `SUN`-`SAT`) are accepted,
+case-insensitively, anywhere a number may appear, and the two day
+fields also accept `?` as an alias for `*`. `@daily`-style shortcuts
+and seconds fields are not supported and are rejected with an error.
 
 ## Semantics worth knowing
 
@@ -130,7 +174,7 @@ your job.
 
 ```bash
 moon build   # compile the library
-moon test    # run the unit tests (19 tests: parsing, matching, next, dates)
+moon test    # run the unit tests (31 tests: parsing, matching, next, dates)
 moon fmt     # format the sources
 ```
 
