@@ -163,6 +163,24 @@ test "next: impossible dates have no next time" {
 }
 
 ///|
+test "next_n collects consecutive run times" {
+  // Across the 2024 leap day, at 08:30 every day.
+  let daily = must_parse("30 8 * * *")
+  assert_eq(daily.next_n(dt(2024, 2, 27, hour=12), 4), [
+    dt(2024, 2, 28, hour=8, minute=30),
+    dt(2024, 2, 29, hour=8, minute=30),
+    dt(2024, 3, 1, hour=8, minute=30),
+    dt(2024, 3, 2, hour=8, minute=30),
+  ])
+  // Leap-day schedules four years apart.
+  let leap = must_parse("0 0 29 2 *")
+  assert_eq(leap.next_n(dt(2023, 1, 1), 2), [dt(2024, 2, 29), dt(2028, 2, 29)])
+  // Asking for zero runs, and a schedule that can never fire.
+  assert_eq(daily.next_n(dt(2024, 1, 1), 0), [])
+  assert_eq(must_parse("0 0 30 2 *").next_n(dt(2024, 1, 1), 3), [])
+}
+
+///|
 test "next: leap day 2028" {
   // 2028 is a leap year; from the day before, and from a year before.
   assert_eq(must_next("0 0 29 2 *", dt(2028, 2, 28)), dt(2028, 2, 29))

@@ -34,6 +34,7 @@ pub struct CronSchedule {
 pub fn CronSchedule::expression(Self) -> String
 pub fn CronSchedule::matches(Self, DateTime) -> Bool
 pub fn CronSchedule::next(Self, DateTime) -> DateTime?
+pub fn CronSchedule::next_n(Self, DateTime, Int32) -> Array[DateTime]
 pub fn CronSchedule::parse(String) -> Result[Self, CronError]
 
 #derive(Eq, @debug.Debug)

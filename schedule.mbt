@@ -79,3 +79,29 @@ pub fn CronSchedule::next(self : CronSchedule, from : DateTime) -> DateTime? {
   }
   None
 }
+
+///|
+/// The next `n` run times strictly after `from`, in chronological order.
+///
+/// This is a convenience wrapper around repeated calls to `next`: the
+/// result holds up to `n` entries and is shorter (possibly empty) when
+/// the schedule stops firing — either because `next` found no further
+/// run time, or because `n` is not positive.
+pub fn CronSchedule::next_n(
+  self : CronSchedule,
+  from : DateTime,
+  n : Int32,
+) -> Array[DateTime] {
+  let out : Array[DateTime] = []
+  let mut cursor = from
+  while out.length() < n {
+    match self.next(cursor) {
+      Some(t) => {
+        out.push(t)
+        cursor = t
+      }
+      None => break
+    }
+  }
+  out
+}
